@@ -12,7 +12,9 @@ from services.teachers_cache import (
     TeacherListResponse,
     TeacherSyncResponse,
     load_teachers_data,
+    write_teachers_data,
 )
+from services.teachers_sync import TeacherSyncError, sync_teacher_roster
 
 
 router = APIRouter()
@@ -53,7 +55,29 @@ def get_teacher_detail(id: str):
 )
 def sync_teachers_json():
     data = load_teachers_or_503()
-    meta = data.meta.copy(deep=True)
-    meta.sync_note = "JSON seed reloaded; remote source sync is not implemented in this phase."
 
-    return TeacherSyncResponse(ok=True, items=data.items, meta=meta)
+    try:
+        sync_result = sync_teacher_roster(data)
+        write_teachers_data(sync_result.data)
+    except (TeacherSyncError, OSError) as exc:
+        meta = data.meta.copy(deep=True)
+        meta.source_status = "failed"
+        meta.sync_note = f"同步失败，已返回最近一次缓存：{_format_sync_error(exc)}"
+        return TeacherSyncResponse(ok=False, items=data.items, meta=meta)
+
+    return TeacherSyncResponse(ok=True, items=sync_result.data.items, meta=sync_result.data.meta)
+
+
+def _format_sync_error(exc: Exception) -> str:
+    attempts = getattr(exc, "attempts", [])
+    blocked_attempt = next((attempt for attempt in reversed(attempts) if attempt.status != "success"), None)
+    if blocked_attempt is None:
+        return str(exc)
+
+    evidence = blocked_attempt.evidence[:160]
+    return (
+        f"{exc}；url={blocked_attempt.url}；"
+        f"mechanism={blocked_attempt.mechanism}；"
+        f"blocker={blocked_attempt.blocker_category or 'unknown'}；"
+        f"evidence={evidence}"
+    )

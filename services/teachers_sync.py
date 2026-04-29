@@ -10,7 +10,12 @@ from html.parser import HTMLParser
 
 import requests
 
-from services.teachers_cache import TEACHER_ORDER
+from services.teachers_cache import (
+    TEACHER_ORDER,
+    TeacherItem,
+    TeacherListResponse,
+    TeacherMeta,
+)
 
 
 ICS_ROSTER_URL = "https://icsr.zju.edu.cn/jsdw/list.htm"
@@ -34,6 +39,10 @@ PROFILE_SOURCES = {
 class TeacherSyncError(Exception):
     """Raised when remote teacher sources cannot be fetched or parsed."""
 
+    def __init__(self, message: str, attempts: list["FetchAttempt"] | None = None) -> None:
+        super().__init__(message)
+        self.attempts = attempts or []
+
 
 @dataclass
 class FetchAttempt:
@@ -56,6 +65,12 @@ class SourceTeacherRecord:
     summary: str = ""
     bio: str = ""
     sync_note: str = ""
+
+
+@dataclass
+class TeacherSyncResult:
+    data: TeacherListResponse
+    attempts: list[FetchAttempt]
 
 
 def fetch_source_html(url: str, session: requests.Session | None = None) -> tuple[str, FetchAttempt]:
@@ -148,6 +163,132 @@ def parse_profile_source(
     return None
 
 
+def sync_teacher_roster(
+    cached_data: TeacherListResponse,
+    session: requests.Session | None = None,
+) -> TeacherSyncResult:
+    attempts: list[FetchAttempt] = []
+    roster_html, roster_attempt = fetch_source_html(ICS_ROSTER_URL, session=session)
+    attempts.append(roster_attempt)
+
+    if roster_attempt.status != "success":
+        raise TeacherSyncError("primary roster source fetch failed", attempts)
+
+    roster_records = parse_ics_roster(roster_html)
+    if not roster_records:
+        attempts.append(
+            FetchAttempt(
+                url=ICS_ROSTER_URL,
+                status="blocked",
+                mechanism="parse_ics_roster",
+                evidence="no whitelisted teachers parsed from primary roster",
+                blocker_category="source_unavailable",
+            )
+        )
+        raise TeacherSyncError("primary roster source parsed no whitelisted teachers", attempts)
+
+    profile_records: dict[str, SourceTeacherRecord] = {}
+    profile_notes: dict[str, str] = {}
+
+    for teacher_id, profile_url in PROFILE_SOURCES.items():
+        profile_html, profile_attempt = fetch_source_html(profile_url, session=session)
+        attempts.append(profile_attempt)
+
+        if profile_attempt.status != "success":
+            profile_notes[teacher_id] = f"个人主页同步失败：{_shorten(profile_attempt.evidence)}"
+            continue
+
+        profile_record = parse_profile_source(teacher_id, profile_html, profile_url)
+        if profile_record is None:
+            profile_notes[teacher_id] = "个人主页已访问，但未解析到有效字段。"
+            continue
+
+        profile_records[teacher_id] = profile_record
+        profile_notes[teacher_id] = "个人主页同步成功。"
+
+    synced_at = now_iso_shanghai()
+    synced_data = merge_synced_records(
+        cached_data=cached_data,
+        roster_records=roster_records,
+        profile_records=profile_records,
+        profile_notes=profile_notes,
+        synced_at=synced_at,
+    )
+
+    return TeacherSyncResult(data=synced_data, attempts=attempts)
+
+
+def merge_synced_records(
+    cached_data: TeacherListResponse,
+    roster_records: dict[str, SourceTeacherRecord],
+    profile_records: dict[str, SourceTeacherRecord],
+    profile_notes: dict[str, str],
+    synced_at: str,
+) -> TeacherListResponse:
+    cached_by_id = {item.id: item for item in cached_data.items}
+    synced_items: list[TeacherItem] = []
+
+    for teacher_id in TEACHER_ORDER:
+        fallback = cached_by_id.get(teacher_id)
+        roster_record = roster_records.get(teacher_id)
+        profile_record = profile_records.get(teacher_id)
+        source_record = _merge_source_record(
+            teacher_id=teacher_id,
+            fallback=fallback,
+            roster_record=roster_record,
+            profile_record=profile_record,
+        )
+
+        if source_record is None:
+            continue
+
+        has_synced_source = roster_record is not None or profile_record is not None
+        source_status = "synced" if has_synced_source else "failed"
+        last_synced_at = synced_at if has_synced_source else (fallback.last_synced_at if fallback else "")
+        summary, bio = build_objective_summary(source_record)
+
+        if not has_synced_source and fallback:
+            summary = fallback.summary
+            bio = fallback.bio
+
+        synced_items.append(
+            TeacherItem(
+                id=teacher_id,
+                name=source_record.name,
+                title=source_record.title,
+                affiliation=source_record.affiliation,
+                research_areas=source_record.research_areas,
+                summary=summary,
+                bio=bio,
+                email=source_record.email,
+                avatar_url=fallback.avatar_url if fallback else "",
+                homepage_urls=fallback.homepage_urls if fallback else [],
+                source_url=source_record.source_url,
+                source_status=source_status,
+                last_synced_at=last_synced_at,
+                sync_note=_build_teacher_sync_note(teacher_id, roster_record, profile_notes),
+                profile_sections=fallback.profile_sections if fallback else [],
+            )
+        )
+
+    profile_success = sum(1 for teacher_id in PROFILE_SOURCES if teacher_id in profile_records)
+    meta_note = (
+        "学院教师队伍页同步成功；"
+        f"个人主页同步成功 {profile_success}/{len(PROFILE_SOURCES)}；"
+        "普通访问继续读取本站缓存。"
+    )
+
+    return TeacherListResponse(
+        items=synced_items,
+        meta=TeacherMeta(
+            last_synced_at=synced_at,
+            source_status="synced",
+            source_url=ICS_ROSTER_URL,
+            sync_note=meta_note,
+        ),
+    )
+
+
 def parse_zju_person_profile(teacher_id: str, html: str, source_url: str) -> SourceTeacherRecord | None:
     lines = extract_text_lines(html)
     name = TEACHER_NAMES[teacher_id]
@@ -211,11 +352,13 @@ def split_research_areas(value: str) -> list[str]:
 
 def build_objective_summary(record: SourceTeacherRecord) -> tuple[str, str]:
     areas = "、".join(record.research_areas)
-    title_text = f"{record.title}，" if record.title else ""
 
     if areas:
         summary = f"公开来源列出的研究方向包括{areas}。"
-        bio = f"{record.name}为{title_text}公开来源列出的研究方向包括{areas}。"
+        if record.title:
+            bio = f"{record.name}为{record.title}。公开来源列出的研究方向包括{areas}。"
+        else:
+            bio = f"{record.name}公开来源列出的研究方向包括{areas}。"
     else:
         summary = "公开资料字段仍在同步核验中。"
         bio = f"{record.name}的公开资料仍在同步核验中。"
@@ -296,6 +439,78 @@ def _value_after_label(lines: list[str], label: str) -> str:
                 return value
 
     return ""
+
+
+def _merge_source_record(
+    teacher_id: str,
+    fallback: TeacherItem | None,
+    roster_record: SourceTeacherRecord | None,
+    profile_record: SourceTeacherRecord | None,
+) -> SourceTeacherRecord | None:
+    if fallback is None and roster_record is None and profile_record is None:
+        return None
+
+    research_areas = _unique(
+        (profile_record.research_areas if profile_record else [])
+        + (roster_record.research_areas if roster_record else [])
+        + (fallback.research_areas if fallback else [])
+    )
+
+    return SourceTeacherRecord(
+        id=teacher_id,
+        name=TEACHER_NAMES[teacher_id],
+        title=_first_value(
+            profile_record.title if profile_record else "",
+            roster_record.title if roster_record else "",
+            fallback.title if fallback else "",
+        ),
+        affiliation=_first_value(
+            profile_record.affiliation if profile_record else "",
+            fallback.affiliation if fallback else "",
+        ),
+        research_areas=research_areas,
+        email=_first_value(
+            profile_record.email if profile_record else "",
+            fallback.email if fallback else "",
+        ),
+        source_url=_first_value(
+            profile_record.source_url if profile_record else "",
+            roster_record.source_url if roster_record else "",
+            fallback.source_url if fallback else "",
+        ),
+    )
+
+
+def _build_teacher_sync_note(
+    teacher_id: str,
+    roster_record: SourceTeacherRecord | None,
+    profile_notes: dict[str, str],
+) -> str:
+    notes: list[str] = []
+
+    if roster_record is None:
+        notes.append("学院教师队伍页未解析到该教师，保留缓存字段。")
+    else:
+        notes.append("学院教师队伍页同步成功。")
+
+    if teacher_id in PROFILE_SOURCES:
+        notes.append(profile_notes.get(teacher_id, "个人主页未完成同步。"))
+    else:
+        notes.append("未配置可访问个人主页，个人主页字段保留缓存。")
+
+    return "".join(notes)
+
+
+def _first_value(*values: str) -> str:
+    return next((value for value in values if value), "")
+
+
+def _shorten(value: str, limit: int = 160) -> str:
+    normalized = re.sub(r"\s+", " ", value).strip()
+    if len(normalized) <= limit:
+        return normalized
+
+    return normalized[: limit - 3] + "..."
 
 
 def normalize_title(parts: list[str]) -> str:

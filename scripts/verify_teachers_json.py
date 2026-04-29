@@ -1,6 +1,6 @@
 """
-职责范围：验证教师 JSON seed 能被后端教师 API 读取并满足四位白名单教师的基础契约。
-功能边界：本脚本只做本地 JSON 阶段的可重复校验，不启动服务、不请求远程源站、不验证管理员登录流程。
+职责范围：验证教师 JSON 缓存能被后端教师 API 读取并满足四位白名单教师的基础契约。
+功能边界：本脚本只做本地缓存的可重复校验，不启动服务、不请求远程源站、不验证管理员登录流程。
 """
 
 import sys
@@ -23,7 +23,8 @@ def main():
     ids = [item.id for item in data.items]
 
     assert ids == EXPECTED_IDS, f"unexpected teacher ids: {ids}"
-    assert data.meta.source_status == "manual_seed"
+    assert data.meta.source_status in {"manual_seed", "synced", "failed"}
+    assert data.meta.source_url
 
     for teacher_id in EXPECTED_IDS:
         detail = get_teacher_detail(teacher_id)
