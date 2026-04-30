@@ -1,158 +1,344 @@
 {
-  "_comment": "职责范围：为教师介绍 API 提供四位白名单教师缓存数据；功能边界：本文件不负责远程同步实现、数据库迁移、旧 gallery 资源或非白名单教师资料。",
+  "_comment": "职责范围：为教师介绍 API 和后台管理提供教师公开资料、来源配置和待审核同步草稿；功能边界：本文件不负责远程同步实现、数据库迁移或旧 gallery 资源。",
   "meta": {
-    "last_synced_at": "2026-04-30T09:54:25+08:00",
+    "last_synced_at": "2026-04-30T21:00:00+08:00",
     "source_status": "synced",
-    "source_url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-    "sync_note": "学院教师队伍页同步成功；个人主页同步成功 3/3；普通访问继续读取本站缓存。"
+    "source_url": "standard_homepage_url",
+    "sync_note": "同步完成：0 位教师有待审核变更，1 位无变化，2 位需人工维护或核对。"
   },
   "items": [
     {
       "id": "li-song",
-      "name": "李松",
-      "title": "百人计划研究员 | 博士生导师",
-      "affiliation": "浙江大学计算机科学与技术学院 / 网络空间安全学院",
-      "research_areas": [
-        "程序分析",
-        "漏洞挖掘",
-        "应用安全",
-        "网络安全",
-        "系统安全"
-      ],
-      "summary": "浙江大学百人计划研究员、博士生导师，研究方向包括程序分析、漏洞挖掘、应用安全、网络安全、系统安全。",
-      "bio": "李松现为浙江大学百人计划研究员、博士生导师。公开资料显示，其研究方向包括程序分析、漏洞挖掘、应用安全、网络安全、系统安全。",
-      "email": "songli@zju.edu.cn",
-      "avatar_url": "/mentors/li-song/avatar.png",
-      "homepage_urls": [
-        {
-          "label": "个人主页",
-          "url": "https://songli.io/",
-          "type": "profile"
-        },
-        {
-          "label": "Google Scholar",
-          "url": "https://scholar.google.com/citations?user=BBPDISIAAAAJ&hl=en",
-          "type": "scholar"
-        },
-        {
-          "label": "学院教师队伍页",
-          "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-          "type": "source"
-        }
-      ],
-      "source_url": "https://songli.io/",
-      "source_status": "synced",
-      "last_synced_at": "2026-04-30T09:54:25+08:00",
-      "sync_note": "学院教师队伍页同步成功。个人主页同步成功。",
-      "profile_sections": []
+      "enabled": true,
+      "sort_order": 1,
+      "published": {
+        "id": "li-song",
+        "name": "李松",
+        "title": "百人计划研究员 | 博士生导师",
+        "affiliation": "浙江大学计算机科学与技术学院 / 网络空间安全学院",
+        "research_areas": [
+          "程序分析",
+          "漏洞挖掘",
+          "应用安全",
+          "网络安全",
+          "系统安全"
+        ],
+        "summary": "浙江大学百人计划研究员、博士生导师，研究方向包括程序分析、漏洞挖掘、应用安全、网络安全、系统安全。",
+        "bio": "李松现为浙江大学百人计划研究员、博士生导师。公开资料显示，其研究方向包括程序分析、漏洞挖掘、应用安全、网络安全、系统安全。",
+        "email": "songli@zju.edu.cn",
+        "avatar_url": "/mentors/li-song/avatar.png",
+        "homepage_urls": [
+          {
+            "label": "个人主页",
+            "url": "https://songli.io/",
+            "type": "profile"
+          },
+          {
+            "label": "Google Scholar",
+            "url": "https://scholar.google.com/citations?user=BBPDISIAAAAJ&hl=en",
+            "type": "scholar"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ],
+        "source_url": "https://songli.io/",
+        "source_status": "published",
+        "last_synced_at": "2026-04-30T11:15:15+08:00",
+        "sync_note": "历史资料已作为已发布内容迁移。",
+        "profile_sections": []
+      },
+      "source_config": {
+        "standard_homepage_url": "",
+        "external_links": [
+          {
+            "label": "个人主页",
+            "url": "https://songli.io/",
+            "type": "profile"
+          },
+          {
+            "label": "Google Scholar",
+            "url": "https://scholar.google.com/citations?user=BBPDISIAAAAJ&hl=en",
+            "type": "scholar"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ]
+      },
+      "field_sources": {
+        "name": "manual",
+        "title": "manual",
+        "affiliation": "manual",
+        "research_areas": "manual",
+        "summary": "manual",
+        "bio": "manual",
+        "email": "manual",
+        "avatar_url": "manual"
+      },
+      "draft": {
+        "status": "no_source",
+        "fetched_at": "2026-04-30T20:59:00+08:00",
+        "source_url": "",
+        "message": "未配置标准浙大个人主页，需人工维护公开资料。",
+        "extracted": {},
+        "changes": []
+      },
+      "updated_at": "2026-04-30T11:15:15+08:00"
     },
     {
       "id": "du-wenliang",
-      "name": "杜文亮",
-      "title": "求是讲席教授 | 博士生导师 | ACM/IEEE Fellow",
-      "affiliation": "浙江大学计算机科学与技术学院",
-      "research_areas": [
-        "网络空间安全",
-        "系统安全",
-        "网络仿真",
-        "网络系统仿真",
-        "互联网",
-        "无线移动网",
-        "车联网",
-        "工控网"
-      ],
-      "summary": "浙江大学求是讲席教授、博士生导师，研究方向包括网络空间安全、系统安全、网络仿真、网络系统仿真、互联网、无线移动网、车联网、工控网。",
-      "bio": "杜文亮现为浙江大学求是讲席教授、博士生导师。公开资料显示，其研究方向包括网络空间安全、系统安全、网络仿真、网络系统仿真、互联网、无线移动网、车联网、工控网。",
-      "email": "wenliangdu@zju.edu.cn",
-      "avatar_url": "/mentors/du-wenliang/avatar.jpg",
-      "homepage_urls": [
-        {
-          "label": "浙大个人主页",
-          "url": "https://person.zju.edu.cn/wenliangdu",
-          "type": "profile"
+      "enabled": true,
+      "sort_order": 2,
+      "published": {
+        "id": "du-wenliang",
+        "name": "杜文亮",
+        "title": "求是讲席教授 | 博士生导师 | ACM/IEEE Fellow",
+        "affiliation": "计算机科学与技术学院",
+        "research_areas": [
+          "网络空间安全",
+          "系统安全",
+          "网络仿真"
+        ],
+        "summary": "杜文亮，研究方向包括网络空间安全、系统安全、网络仿真。",
+        "bio": "杜文亮公开资料显示，其研究方向包括网络空间安全、系统安全、网络仿真。",
+        "email": "wenliangdu@zju.edu.cn",
+        "avatar_url": "/mentors/du-wenliang/avatar.jpg",
+        "homepage_urls": [
+          {
+            "label": "浙大个人主页",
+            "url": "https://person.zju.edu.cn/wenliangdu",
+            "type": "profile"
+          },
+          {
+            "label": "SEED Labs 主页",
+            "url": "https://seedsecuritylabs.org/wenliangdu/",
+            "type": "profile"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ],
+        "source_url": "https://person.zju.edu.cn/wenliangdu",
+        "source_status": "published",
+        "last_synced_at": "2026-04-30T20:59:01+08:00",
+        "sync_note": "同步建议已审核发布。",
+        "profile_sections": []
+      },
+      "source_config": {
+        "standard_homepage_url": "https://person.zju.edu.cn/wenliangdu",
+        "external_links": [
+          {
+            "label": "浙大个人主页",
+            "url": "https://person.zju.edu.cn/wenliangdu",
+            "type": "profile"
+          },
+          {
+            "label": "SEED Labs 主页",
+            "url": "https://seedsecuritylabs.org/wenliangdu/",
+            "type": "profile"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ]
+      },
+      "field_sources": {
+        "name": "manual",
+        "title": "manual",
+        "affiliation": "synced",
+        "research_areas": "synced",
+        "summary": "synced",
+        "bio": "synced",
+        "email": "manual",
+        "avatar_url": "manual"
+      },
+      "draft": {
+        "status": "no_change",
+        "fetched_at": "2026-04-30T21:00:00+08:00",
+        "source_url": "https://person.zju.edu.cn/wenliangdu",
+        "message": "标准主页已读取，公开资料暂无变化。",
+        "extracted": {
+          "name": "杜文亮",
+          "affiliation": "计算机科学与技术学院",
+          "email": "wenliangdu@zju.edu.cn",
+          "research_areas": [
+            "网络空间安全",
+            "系统安全",
+            "网络仿真"
+          ],
+          "summary": "杜文亮，研究方向包括网络空间安全、系统安全、网络仿真。",
+          "bio": "杜文亮公开资料显示，其研究方向包括网络空间安全、系统安全、网络仿真。"
         },
-        {
-          "label": "SEED Labs 主页",
-          "url": "https://seedsecuritylabs.org/wenliangdu/",
-          "type": "profile"
-        },
-        {
-          "label": "学院教师队伍页",
-          "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-          "type": "source"
-        }
-      ],
-      "source_url": "https://person.zju.edu.cn/wenliangdu",
-      "source_status": "synced",
-      "last_synced_at": "2026-04-30T09:54:25+08:00",
-      "sync_note": "学院教师队伍页同步成功。个人主页同步成功。",
-      "profile_sections": []
+        "changes": []
+      },
+      "updated_at": "2026-04-30T20:59:01+08:00"
     },
     {
       "id": "lin-feng",
-      "name": "林峰",
-      "title": "百人计划研究员 | 博士生导师",
-      "affiliation": "浙江大学计算机科学与技术学院",
-      "research_areas": [
-        "智能网联车安全",
-        "物联网安全",
-        "人工智能安全",
-        "无线感知攻防",
-        "生物识别身份认证"
-      ],
-      "summary": "浙江大学百人计划研究员、博士生导师，研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。",
-      "bio": "林峰现为浙江大学百人计划研究员、博士生导师。公开资料显示，其研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。",
-      "email": "flin@zju.edu.cn",
-      "avatar_url": "/mentors/lin-feng/avatar.jpg",
-      "homepage_urls": [
-        {
-          "label": "浙大个人主页",
-          "url": "https://person.zju.edu.cn/flin",
-          "type": "profile"
+      "enabled": false,
+      "sort_order": 3,
+      "published": {
+        "id": "lin-feng",
+        "name": "林峰",
+        "title": "百人计划研究员 | 博士生导师",
+        "affiliation": "计算机科学与技术学院",
+        "research_areas": [
+          "智能网联车安全",
+          "物联网安全",
+          "人工智能安全",
+          "无线感知攻防",
+          "生物识别身份认证"
+        ],
+        "summary": "林峰，百人计划研究员 | 博士生导师，研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。",
+        "bio": "林峰公开资料显示，其研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。",
+        "email": "flin@zju.edu.cn",
+        "avatar_url": "/mentors/lin-feng/avatar.jpg",
+        "homepage_urls": [
+          {
+            "label": "浙大个人主页",
+            "url": "https://person.zju.edu.cn/flin",
+            "type": "profile"
+          },
+          {
+            "label": "个人主页",
+            "url": "https://flin.group/",
+            "type": "profile"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ],
+        "source_url": "https://person.zju.edu.cn/flin",
+        "source_status": "published",
+        "last_synced_at": "2026-04-30T20:59:01+08:00",
+        "sync_note": "同步建议已审核发布。",
+        "profile_sections": []
+      },
+      "source_config": {
+        "standard_homepage_url": "https://person.zju.edu.cn/flin",
+        "external_links": [
+          {
+            "label": "浙大个人主页",
+            "url": "https://person.zju.edu.cn/flin",
+            "type": "profile"
+          },
+          {
+            "label": "个人主页",
+            "url": "https://flin.group/",
+            "type": "profile"
+          },
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ]
+      },
+      "field_sources": {
+        "name": "manual",
+        "title": "manual",
+        "affiliation": "manual",
+        "research_areas": "manual",
+        "summary": "manual",
+        "bio": "manual",
+        "email": "manual",
+        "avatar_url": "manual"
+      },
+      "draft": {
+        "status": "applied",
+        "fetched_at": "2026-04-30T20:59:01+08:00",
+        "source_url": "https://person.zju.edu.cn/flin",
+        "message": "同步建议已发布。",
+        "extracted": {
+          "name": "林峰",
+          "title": "百人计划研究员 | 博士生导师",
+          "affiliation": "计算机科学与技术学院",
+          "email": "flin@zju.edu.cn",
+          "research_areas": [
+            "智能网联车安全",
+            "物联网安全",
+            "人工智能安全",
+            "无线感知攻防",
+            "生物识别身份认证"
+          ],
+          "summary": "林峰，百人计划研究员 | 博士生导师，研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。",
+          "bio": "林峰公开资料显示，其研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防、生物识别身份认证。"
         },
-        {
-          "label": "个人主页",
-          "url": "https://flin.group/",
-          "type": "profile"
-        },
-        {
-          "label": "学院教师队伍页",
-          "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-          "type": "source"
-        }
-      ],
-      "source_url": "https://person.zju.edu.cn/flin",
-      "source_status": "synced",
-      "last_synced_at": "2026-04-30T09:54:25+08:00",
-      "sync_note": "学院教师队伍页同步成功。个人主页同步成功。",
-      "profile_sections": []
+        "changes": []
+      },
+      "updated_at": "2026-04-30T20:59:51+08:00"
     },
     {
       "id": "shen-dakun",
-      "name": "申大坤",
-      "title": "研究员",
-      "affiliation": "浙江大学网络空间安全学院",
-      "research_areas": [
-        "系统安全",
-        "IoT 安全",
-        "软件供应链"
-      ],
-      "summary": "浙江大学网络空间安全学院研究员，研究方向包括系统安全、IoT 安全、软件供应链。",
-      "bio": "申大坤现为浙江大学网络空间安全学院研究员。公开资料显示，其研究方向包括系统安全、IoT 安全、软件供应链。",
-      "email": "",
-      "avatar_url": "/mentors/shen-dakun/avatar.png",
-      "homepage_urls": [
-        {
-          "label": "学院教师队伍页",
-          "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-          "type": "source"
-        }
-      ],
-      "source_url": "https://icsr.zju.edu.cn/jsdw/list.htm",
-      "source_status": "synced",
-      "last_synced_at": "2026-04-30T09:54:25+08:00",
-      "sync_note": "学院教师队伍页同步成功。当前仅从学院教师队伍页同步；未配置可访问个人主页。",
-      "profile_sections": []
+      "enabled": true,
+      "sort_order": 4,
+      "published": {
+        "id": "shen-dakun",
+        "name": "申大坤",
+        "title": "研究员",
+        "affiliation": "浙江大学网络空间安全学院",
+        "research_areas": [
+          "系统安全",
+          "IoT 安全",
+          "软件供应链"
+        ],
+        "summary": "浙江大学网络空间安全学院研究员，研究方向包括系统安全、IoT 安全、软件供应链。",
+        "bio": "申大坤现为浙江大学网络空间安全学院研究员。公开资料显示，其研究方向包括系统安全、IoT 安全、软件供应链。",
+        "email": "",
+        "avatar_url": "/mentors/shen-dakun/avatar.png",
+        "homepage_urls": [
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ],
+        "source_url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+        "source_status": "published",
+        "last_synced_at": "2026-04-30T11:15:15+08:00",
+        "sync_note": "历史资料已作为已发布内容迁移。",
+        "profile_sections": []
+      },
+      "source_config": {
+        "standard_homepage_url": "",
+        "external_links": [
+          {
+            "label": "学院教师队伍页",
+            "url": "https://icsr.zju.edu.cn/jsdw/list.htm",
+            "type": "source"
+          }
+        ]
+      },
+      "field_sources": {
+        "name": "manual",
+        "title": "manual",
+        "affiliation": "manual",
+        "research_areas": "manual",
+        "summary": "manual",
+        "bio": "manual",
+        "email": "manual",
+        "avatar_url": "manual"
+      },
+      "draft": {
+        "status": "no_source",
+        "fetched_at": "2026-04-30T20:59:01+08:00",
+        "source_url": "",
+        "message": "未配置标准浙大个人主页，需人工维护公开资料。",
+        "extracted": {},
+        "changes": []
+      },
+      "updated_at": "2026-04-30T11:15:15+08:00"
     }
   ]
 }

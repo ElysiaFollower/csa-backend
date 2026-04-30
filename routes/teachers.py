@@ -1,27 +1,68 @@
 """
-职责范围：提供教师介绍页公开教师列表、详情读取和受保护的同步触发接口。
-功能边界：本路由只处理 HTTP 入参、响应和权限，不直接实现缓存读写、远程爬取或教师数据编辑。
+职责范围：提供教师介绍公开读取接口，以及后台教师资料维护、同步草稿和审核发布接口。
+功能边界：本路由只处理 HTTP 入参、响应和权限，不直接实现远程解析规则或前端展示逻辑。
 """
 
+import re
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
 from misc.auth import login_required_publisher
 from services.teachers_cache import (
+    HomepageUrl,
+    TeacherAdminRecord,
+    TeacherAdminResponse,
     TeacherCacheError,
     TeacherDetailResponse,
+    TeacherDraft,
+    TeacherItem,
     TeacherListResponse,
-    TeacherSyncResponse,
-    load_teachers_data,
-    write_teachers_data,
+    TeacherMeta,
+    TeacherSourceConfig,
+    TeacherStore,
+    load_teacher_store,
+    public_response_from_store,
+    write_teacher_store,
 )
-from services.teachers_sync import TeacherSyncError, sync_teacher_roster
+from services.teachers_sync import (
+    apply_draft_changes,
+    discard_draft,
+    now_iso,
+    sync_teacher_store,
+)
 
 
 router = APIRouter()
 
-def load_teachers_or_503() -> TeacherListResponse:
+
+class TeacherAdminSaveRequest(BaseModel):
+    id: str = ""
+    enabled: bool = True
+    sort_order: int = 0
+    published: dict = Field(default_factory=dict)
+    source_config: TeacherSourceConfig = Field(default_factory=TeacherSourceConfig)
+    field_sources: dict[str, str] = Field(default_factory=dict)
+
+
+class TeacherAdminSyncRequest(BaseModel):
+    id: str = ""
+
+
+class TeacherAdminPublishRequest(BaseModel):
+    id: str
+    fields: list[str] | None = None
+
+
+class TeacherAdminDeleteResponse(BaseModel):
+    ok: bool = True
+    meta: TeacherMeta
+
+
+def load_store_or_503() -> TeacherStore:
     try:
-        return load_teachers_data()
+        return load_teacher_store()
     except TeacherCacheError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -31,12 +72,12 @@ def load_teachers_or_503() -> TeacherListResponse:
 
 @router.get("/list", response_model=TeacherListResponse)
 def get_teacher_list():
-    return load_teachers_or_503()
+    return public_response_from_store(load_store_or_503())
 
 
 @router.get("/detail", response_model=TeacherDetailResponse)
 def get_teacher_detail(id: str):
-    data = load_teachers_or_503()
+    data = public_response_from_store(load_store_or_503())
     teacher = next((item for item in data.items if item.id == id), None)
 
     if teacher is None:
@@ -48,36 +89,220 @@ def get_teacher_detail(id: str):
     return TeacherDetailResponse(item=teacher, meta=data.meta)
 
 
+@router.get(
+    "/admin/list",
+    response_model=TeacherAdminResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def get_teacher_admin_list():
+    return load_store_or_503()
+
+
+@router.post(
+    "/admin/save",
+    response_model=TeacherAdminResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def save_teacher_admin_record(data: TeacherAdminSaveRequest):
+    store = load_store_or_503()
+    existing = _find_record(store, data.id) if data.id else None
+    teacher_id = _resolve_teacher_id(data, existing)
+    source_config = _normalize_source_config(data.source_config)
+    published = _build_published_item(teacher_id, data.published, source_config)
+    field_sources = data.field_sources or (existing.field_sources if existing else {})
+    record = TeacherAdminRecord(
+        id=teacher_id,
+        enabled=data.enabled,
+        sort_order=data.sort_order or (existing.sort_order if existing else len(store.items) + 1),
+        published=published,
+        source_config=source_config,
+        field_sources=field_sources,
+        draft=existing.draft if existing else TeacherDraft(),
+        updated_at=now_iso(),
+    )
+    next_items = [item for item in store.items if item.id != teacher_id]
+    next_items.append(record)
+    next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "教师资料已保存。"))
+    write_teacher_store(next_store)
+    return load_store_or_503()
+
+
+@router.delete(
+    "/admin/{teacher_id}",
+    response_model=TeacherAdminDeleteResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def delete_teacher_admin_record(teacher_id: str):
+    store = load_store_or_503()
+    next_items = [item for item in store.items if item.id != teacher_id]
+
+    if len(next_items) == len(store.items):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Teacher not found",
+        )
+
+    next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "教师资料已删除。"))
+    write_teacher_store(next_store)
+    return TeacherAdminDeleteResponse(ok=True, meta=next_store.meta)
+
+
+@router.post(
+    "/admin/sync",
+    response_model=TeacherAdminResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def sync_teacher_admin_records(data: TeacherAdminSyncRequest):
+    store = load_store_or_503()
+    target_ids = {data.id} if data.id else None
+
+    if data.id and _find_record(store, data.id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Teacher not found",
+        )
+
+    sync_result = sync_teacher_store(store, target_ids=target_ids)
+    write_teacher_store(sync_result.data)
+    return load_store_or_503()
+
+
+@router.post(
+    "/admin/publish",
+    response_model=TeacherAdminResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def publish_teacher_sync_draft(data: TeacherAdminPublishRequest):
+    store = load_store_or_503()
+    record = _find_record(store, data.id)
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Teacher not found",
+        )
+
+    next_items = [
+        apply_draft_changes(item, fields=data.fields) if item.id == data.id else item
+        for item in store.items
+    ]
+    next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "同步建议已发布。"))
+    write_teacher_store(next_store)
+    return load_store_or_503()
+
+
+@router.post(
+    "/admin/discard",
+    response_model=TeacherAdminResponse,
+    dependencies=[Depends(login_required_publisher)],
+)
+def discard_teacher_sync_draft(data: TeacherAdminPublishRequest):
+    store = load_store_or_503()
+    record = _find_record(store, data.id)
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Teacher not found",
+        )
+
+    next_items = [
+        discard_draft(item) if item.id == data.id else item
+        for item in store.items
+    ]
+    next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "同步建议已忽略。"))
+    write_teacher_store(next_store)
+    return load_store_or_503()
+
+
 @router.post(
     "/sync",
-    response_model=TeacherSyncResponse,
+    response_model=TeacherAdminResponse,
     dependencies=[Depends(login_required_publisher)],
 )
 def sync_teachers_json():
-    data = load_teachers_or_503()
-
-    try:
-        sync_result = sync_teacher_roster(data)
-        write_teachers_data(sync_result.data)
-    except (TeacherSyncError, OSError) as exc:
-        meta = data.meta.copy(deep=True)
-        meta.source_status = "failed"
-        meta.sync_note = f"同步失败，已返回最近一次缓存：{_format_sync_error(exc)}"
-        return TeacherSyncResponse(ok=False, items=data.items, meta=meta)
-
-    return TeacherSyncResponse(ok=True, items=sync_result.data.items, meta=sync_result.data.meta)
+    return sync_teacher_admin_records(TeacherAdminSyncRequest())
 
 
-def _format_sync_error(exc: Exception) -> str:
-    attempts = getattr(exc, "attempts", [])
-    blocked_attempt = next((attempt for attempt in reversed(attempts) if attempt.status != "success"), None)
-    if blocked_attempt is None:
-        return str(exc)
+def _find_record(store: TeacherStore, teacher_id: str) -> TeacherAdminRecord | None:
+    return next((item for item in store.items if item.id == teacher_id), None)
 
-    evidence = blocked_attempt.evidence[:160]
-    return (
-        f"{exc}；url={blocked_attempt.url}；"
-        f"mechanism={blocked_attempt.mechanism}；"
-        f"blocker={blocked_attempt.blocker_category or 'unknown'}；"
-        f"evidence={evidence}"
+
+def _resolve_teacher_id(data: TeacherAdminSaveRequest, existing: TeacherAdminRecord | None) -> str:
+    if existing:
+        return existing.id
+
+    raw_id = data.id or str(data.published.get("id") or "")
+    if raw_id:
+        return _normalize_slug(raw_id)
+
+    name = str(data.published.get("name") or "")
+    if re.fullmatch(r"[a-zA-Z0-9 -]+", name.strip()):
+        return _normalize_slug(name)
+
+    return f"teacher-{uuid4().hex[:8]}"
+
+
+def _normalize_slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9-]+", "-", value.lower()).strip("-")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,63}", slug or ""):
+        return f"teacher-{uuid4().hex[:8]}"
+
+    return slug[:64]
+
+
+def _normalize_source_config(config: TeacherSourceConfig) -> TeacherSourceConfig:
+    standard_homepage_url = config.standard_homepage_url.strip()
+    external_links = [
+        HomepageUrl(
+            label=link.label.strip(),
+            url=link.url.strip(),
+            type=(link.type or "profile").strip(),
+        )
+        for link in config.external_links
+        if link.url.strip()
+    ]
+
+    if standard_homepage_url and all(link.url != standard_homepage_url for link in external_links):
+        external_links.insert(
+            0,
+            HomepageUrl(
+                label="浙大个人主页",
+                url=standard_homepage_url,
+                type="profile",
+            ),
+        )
+
+    return TeacherSourceConfig(
+        standard_homepage_url=standard_homepage_url,
+        external_links=external_links,
+    )
+
+
+def _build_published_item(
+    teacher_id: str,
+    raw_item: dict,
+    source_config: TeacherSourceConfig,
+) -> TeacherItem:
+    item_data = {
+        **raw_item,
+        "id": teacher_id,
+        "name": str(raw_item.get("name") or "未命名教师").strip(),
+        "homepage_urls": source_config.external_links,
+        "source_url": source_config.standard_homepage_url or _first_link_url(source_config),
+        "source_status": "published",
+    }
+    return TeacherItem(**item_data)
+
+
+def _first_link_url(config: TeacherSourceConfig) -> str:
+    return next((link.url for link in config.external_links if link.url), "")
+
+
+def _touch_meta(meta: TeacherMeta, note: str) -> TeacherMeta:
+    return TeacherMeta(
+        last_synced_at=now_iso(),
+        source_status="published",
+        source_url=meta.source_url,
+        sync_note=note,
     )
