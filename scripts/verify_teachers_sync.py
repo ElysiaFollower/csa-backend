@@ -111,6 +111,10 @@ def main():
     assert sync_result.data.meta.source_status == "synced"
     assert all(item.source_status == "synced" for item in sync_result.data.items)
     assert sync_result.data.items[1].email == "wenliangdu@zju.edu.cn"
+    assert "ACM/IEEE Fellow" in sync_result.data.items[1].title
+    assert "车联网安全" not in sync_result.data.items[1].research_areas
+    assert "无线感知攻防" in sync_result.data.items[2].research_areas
+    assert "无线感知" not in sync_result.data.items[2].research_areas
 
     try:
         sync_teacher_roster(cached_data, session=FailingSession())

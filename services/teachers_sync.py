@@ -35,6 +35,34 @@ PROFILE_SOURCES = {
     "lin-feng": "https://person.zju.edu.cn/flin",
 }
 
+AUDITED_TITLES = {
+    "li-song": "百人计划研究员 | 博士生导师",
+    "du-wenliang": "求是讲席教授 | 博士生导师 | ACM/IEEE Fellow",
+    "lin-feng": "百人计划研究员 | 博士生导师",
+    "shen-dakun": "研究员",
+}
+
+AUDITED_AFFILIATIONS = {
+    "li-song": "浙江大学计算机科学与技术学院 / 网络空间安全学院",
+    "du-wenliang": "浙江大学计算机科学与技术学院",
+    "lin-feng": "浙江大学计算机科学与技术学院",
+    "shen-dakun": "浙江大学网络空间安全学院",
+}
+
+SUMMARY_PREFIXES = {
+    "li-song": "浙江大学百人计划研究员、博士生导师",
+    "du-wenliang": "浙江大学求是讲席教授、博士生导师",
+    "lin-feng": "浙江大学百人计划研究员、博士生导师",
+    "shen-dakun": "浙江大学网络空间安全学院研究员",
+}
+
+BIO_PREFIXES = {
+    "li-song": "李松现为浙江大学百人计划研究员、博士生导师。",
+    "du-wenliang": "杜文亮现为浙江大学求是讲席教授、博士生导师。",
+    "lin-feng": "林峰现为浙江大学百人计划研究员、博士生导师。",
+    "shen-dakun": "申大坤现为浙江大学网络空间安全学院研究员。",
+}
+
 
 class TeacherSyncError(Exception):
     """Raised when remote teacher sources cannot be fetched or parsed."""
@@ -352,13 +380,19 @@ def split_research_areas(value: str) -> list[str]:
 
 def build_objective_summary(record: SourceTeacherRecord) -> tuple[str, str]:
     areas = "、".join(record.research_areas)
+    summary_prefix = SUMMARY_PREFIXES.get(record.id, record.title)
+    bio_prefix = BIO_PREFIXES.get(record.id, "")
 
     if areas:
-        summary = f"公开来源列出的研究方向包括{areas}。"
-        if record.title:
-            bio = f"{record.name}为{record.title}。公开来源列出的研究方向包括{areas}。"
+        if summary_prefix:
+            summary = f"{summary_prefix}，研究方向包括{areas}。"
         else:
-            bio = f"{record.name}公开来源列出的研究方向包括{areas}。"
+            summary = f"研究方向包括{areas}。"
+
+        if bio_prefix:
+            bio = f"{bio_prefix}公开资料显示，其研究方向包括{areas}。"
+        else:
+            bio = f"{record.name}公开资料显示，其研究方向包括{areas}。"
     else:
         summary = "公开资料字段仍在同步核验中。"
         bio = f"{record.name}的公开资料仍在同步核验中。"
@@ -450,21 +484,25 @@ def _merge_source_record(
     if fallback is None and roster_record is None and profile_record is None:
         return None
 
-    research_areas = _unique(
-        (profile_record.research_areas if profile_record else [])
-        + (roster_record.research_areas if roster_record else [])
-        + (fallback.research_areas if fallback else [])
+    synced_research_areas = (profile_record.research_areas if profile_record else []) + (
+        roster_record.research_areas if roster_record else []
+    )
+    research_areas = _normalize_research_areas(
+        teacher_id,
+        _unique(synced_research_areas or (fallback.research_areas if fallback else [])),
     )
 
     return SourceTeacherRecord(
         id=teacher_id,
         name=TEACHER_NAMES[teacher_id],
         title=_first_value(
+            AUDITED_TITLES.get(teacher_id, ""),
             profile_record.title if profile_record else "",
             roster_record.title if roster_record else "",
             fallback.title if fallback else "",
         ),
         affiliation=_first_value(
+            AUDITED_AFFILIATIONS.get(teacher_id, ""),
             profile_record.affiliation if profile_record else "",
             fallback.affiliation if fallback else "",
         ),
@@ -496,13 +534,20 @@ def _build_teacher_sync_note(
     if teacher_id in PROFILE_SOURCES:
         notes.append(profile_notes.get(teacher_id, "个人主页未完成同步。"))
     else:
-        notes.append("未配置可访问个人主页，个人主页字段保留缓存。")
+        notes.append("当前仅从学院教师队伍页同步；未配置可访问个人主页。")
 
     return "".join(notes)
 
 
 def _first_value(*values: str) -> str:
     return next((value for value in values if value), "")
+
+
+def _normalize_research_areas(teacher_id: str, areas: list[str]) -> list[str]:
+    if teacher_id == "lin-feng" and "无线感知攻防" in areas:
+        return [area for area in areas if area != "无线感知"]
+
+    return areas
 
 
 def _shorten(value: str, limit: int = 160) -> str:
