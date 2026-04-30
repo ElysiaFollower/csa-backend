@@ -12,8 +12,13 @@ from fastapi import HTTPException
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from routes.teachers import get_teacher_detail
-from services.teachers_cache import load_teacher_store, load_teachers_data
+from routes.teachers import (
+    TeacherAdminSaveRequest,
+    _draft_after_manual_save,
+    _resolve_teacher_id,
+    get_teacher_detail,
+)
+from services.teachers_cache import TeacherSourceConfig, load_teacher_store, load_teachers_data
 
 
 EXPECTED_IDS = ["li-song", "du-wenliang", "lin-feng", "shen-dakun"]
@@ -36,6 +41,22 @@ def main():
         assert detail.item.name
         assert detail.item.title
         assert detail.item.source_url
+
+    request = TeacherAdminSaveRequest(
+        id="",
+        published={"id": "teacher-temp", "name": "新增教师"},
+        source_config=TeacherSourceConfig(
+            standard_homepage_url="https://person.zju.edu.cn/newteacher"
+        ),
+    )
+    generated_id = _resolve_teacher_id(request, None, store)
+    assert generated_id == "newteacher"
+
+    changed_source_draft = _draft_after_manual_save(
+        store.items[1],
+        TeacherSourceConfig(standard_homepage_url="https://person.zju.edu.cn/changed"),
+    )
+    assert changed_source_draft.status == "idle"
 
     try:
         get_teacher_detail("not-found")

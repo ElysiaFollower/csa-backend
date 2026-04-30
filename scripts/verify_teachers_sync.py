@@ -16,6 +16,7 @@ from services.teachers_cache import load_teacher_store
 from services.teachers_sync import (
     apply_draft_changes,
     parse_standard_zju_profile,
+    refresh_draft_against_published,
     sync_teacher_store,
 )
 
@@ -92,6 +93,11 @@ def main():
     published_record = apply_draft_changes(synced["du-wenliang"], fields=["email"])
     assert published_record.published.email == "wenliangdu-new@zju.edu.cn"
     assert published_record.draft.status in {"pending", "applied"}
+
+    manually_saved_record = synced["du-wenliang"].model_copy(deep=True)
+    manually_saved_record.published.email = "wenliangdu-new@zju.edu.cn"
+    refreshed_record = refresh_draft_against_published(manually_saved_record)
+    assert all(change.field != "email" for change in refreshed_record.draft.changes)
 
     failed_result = sync_teacher_store(store, target_ids={"du-wenliang"}, session=FailingSession())
     failed = {record.id: record for record in failed_result.data.items}

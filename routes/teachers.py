@@ -30,6 +30,7 @@ from services.teachers_sync import (
     apply_draft_changes,
     discard_draft,
     now_iso,
+    refresh_draft_against_published,
     sync_teacher_store,
 )
 
@@ -58,6 +59,9 @@ class TeacherAdminPublishRequest(BaseModel):
 class TeacherAdminDeleteResponse(BaseModel):
     ok: bool = True
     meta: TeacherMeta
+
+
+AUTO_ID_PLACEHOLDERS = {"", "teacher-temp"}
 
 
 def load_store_or_503() -> TeacherStore:
@@ -106,19 +110,22 @@ def get_teacher_admin_list():
 def save_teacher_admin_record(data: TeacherAdminSaveRequest):
     store = load_store_or_503()
     existing = _find_record(store, data.id) if data.id else None
-    teacher_id = _resolve_teacher_id(data, existing)
+    teacher_id = _resolve_teacher_id(data, existing, store)
     source_config = _normalize_source_config(data.source_config)
     published = _build_published_item(teacher_id, data.published, source_config)
     field_sources = data.field_sources or (existing.field_sources if existing else {})
-    record = TeacherAdminRecord(
-        id=teacher_id,
-        enabled=data.enabled,
-        sort_order=data.sort_order or (existing.sort_order if existing else len(store.items) + 1),
-        published=published,
-        source_config=source_config,
-        field_sources=field_sources,
-        draft=existing.draft if existing else TeacherDraft(),
-        updated_at=now_iso(),
+    draft = _draft_after_manual_save(existing, source_config)
+    record = refresh_draft_against_published(
+        TeacherAdminRecord(
+            id=teacher_id,
+            enabled=data.enabled,
+            sort_order=data.sort_order or (existing.sort_order if existing else len(store.items) + 1),
+            published=published,
+            source_config=source_config,
+            field_sources=field_sources,
+            draft=draft,
+            updated_at=now_iso(),
+        )
     )
     next_items = [item for item in store.items if item.id != teacher_id]
     next_items.append(record)
@@ -228,19 +235,40 @@ def _find_record(store: TeacherStore, teacher_id: str) -> TeacherAdminRecord | N
     return next((item for item in store.items if item.id == teacher_id), None)
 
 
-def _resolve_teacher_id(data: TeacherAdminSaveRequest, existing: TeacherAdminRecord | None) -> str:
+def _draft_after_manual_save(
+    existing: TeacherAdminRecord | None,
+    source_config: TeacherSourceConfig,
+) -> TeacherDraft:
+    if existing is None:
+        return TeacherDraft()
+
+    if existing.source_config.standard_homepage_url != source_config.standard_homepage_url:
+        return TeacherDraft(status="idle", message="同步来源已更新，请重新同步。")
+
+    return existing.draft
+
+
+def _resolve_teacher_id(
+    data: TeacherAdminSaveRequest,
+    existing: TeacherAdminRecord | None,
+    store: TeacherStore,
+) -> str:
     if existing:
         return existing.id
 
-    raw_id = data.id or str(data.published.get("id") or "")
-    if raw_id:
+    raw_id = str(data.id or data.published.get("id") or "").strip()
+    if raw_id not in AUTO_ID_PLACEHOLDERS:
         return _normalize_slug(raw_id)
+
+    homepage_slug = _standard_homepage_slug(data.source_config.standard_homepage_url)
+    if homepage_slug:
+        return _unique_teacher_id(_normalize_slug(homepage_slug), store)
 
     name = str(data.published.get("name") or "")
     if re.fullmatch(r"[a-zA-Z0-9 -]+", name.strip()):
-        return _normalize_slug(name)
+        return _unique_teacher_id(_normalize_slug(name), store)
 
-    return f"teacher-{uuid4().hex[:8]}"
+    return _unique_teacher_id(f"teacher-{uuid4().hex[:8]}", store)
 
 
 def _normalize_slug(value: str) -> str:
@@ -249,6 +277,26 @@ def _normalize_slug(value: str) -> str:
         return f"teacher-{uuid4().hex[:8]}"
 
     return slug[:64]
+
+
+def _standard_homepage_slug(url: str) -> str:
+    match = re.match(r"^https?://person\.zju\.edu\.cn/([^/?#]+)/?$", url.strip())
+    return match.group(1) if match else ""
+
+
+def _unique_teacher_id(candidate: str, store: TeacherStore) -> str:
+    existing_ids = {record.id for record in store.items}
+    if candidate not in existing_ids:
+        return candidate
+
+    base = candidate[:58].rstrip("-") or "teacher"
+    for index in range(2, 100):
+        suffix = f"-{index}"
+        next_id = f"{base[:64 - len(suffix)].rstrip('-')}{suffix}"
+        if next_id not in existing_ids:
+            return next_id
+
+    return f"teacher-{uuid4().hex[:8]}"
 
 
 def _normalize_source_config(config: TeacherSourceConfig) -> TeacherSourceConfig:

@@ -184,7 +184,7 @@
     },
     {
       "id": "lin-feng",
-      "enabled": false,
+      "enabled": true,
       "sort_order": 3,
       "published": {
         "id": "lin-feng",

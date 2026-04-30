@@ -265,6 +265,40 @@ def apply_draft_changes(record: TeacherAdminRecord, fields: list[str] | None = N
     return updated
 
 
+def refresh_draft_against_published(record: TeacherAdminRecord) -> TeacherAdminRecord:
+    updated = record.copy(deep=True)
+    if updated.draft.status != "pending":
+        return updated
+
+    refreshed_changes = []
+    for change in updated.draft.changes:
+        if not hasattr(updated.published, change.field):
+            continue
+
+        current = getattr(updated.published, change.field)
+        if _normalize_value(current) == _normalize_value(change.proposed):
+            continue
+
+        refreshed_changes.append(
+            TeacherDraftChange(
+                field=change.field,
+                label=change.label,
+                current=current,
+                proposed=change.proposed,
+            )
+        )
+
+    updated.draft = TeacherDraft(
+        status="pending" if refreshed_changes else "no_change",
+        fetched_at=updated.draft.fetched_at,
+        source_url=updated.draft.source_url,
+        message="仍有未处理的同步建议。" if refreshed_changes else "公开资料已与同步建议一致。",
+        extracted=updated.draft.extracted,
+        changes=refreshed_changes,
+    )
+    return updated
+
+
 def discard_draft(record: TeacherAdminRecord) -> TeacherAdminRecord:
     updated = record.copy(deep=True)
     updated.draft = TeacherDraft(
