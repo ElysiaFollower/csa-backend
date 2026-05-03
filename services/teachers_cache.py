@@ -1,25 +1,24 @@
 """
-职责范围：定义教师介绍的公开数据、后台维护数据、审核草稿契约和 JSON 缓存读写。
+职责范围：定义教师介绍的公开数据、后台维护数据、审核草稿契约和数据库读写。
 功能边界：本模块不请求远程源站、不处理 FastAPI 路由权限，也不负责前端展示逻辑。
 """
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, validator
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from models import SessionLocal
+from models.teachers import TeacherMetaState, TeacherRecord as TeacherRecordModel
 
-TEACHERS_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "teachers.json"
-TEACHERS_DATA_COMMENT = (
-    "职责范围：为教师介绍 API 和后台管理提供教师公开资料、来源配置和待审核同步草稿；"
-    "功能边界：本文件不负责远程同步实现、数据库迁移或旧 gallery 资源。"
-)
+DEFAULT_META_ID = "default"
 
 
 class TeacherCacheError(Exception):
-    """Raised when the teacher JSON cache cannot be read or validated."""
+    """Raised when teacher database records cannot be read or validated."""
 
 
 class HomepageUrl(BaseModel):
@@ -153,47 +152,186 @@ class TeacherSyncResponse(BaseModel):
     meta: TeacherMeta
 
 
-def load_teacher_store(path: Path = TEACHERS_DATA_PATH) -> TeacherStore:
-    try:
-        raw_data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise TeacherCacheError("Teachers data not found") from exc
-    except json.JSONDecodeError as exc:
-        raise TeacherCacheError("Teachers data is invalid") from exc
+def load_teacher_store(db: Session | None = None) -> TeacherStore:
+    owns_session = db is None
+    session = db or SessionLocal()
 
     try:
-        if _is_legacy_payload(raw_data):
-            return normalize_teacher_store(_migrate_legacy_payload(raw_data))
-
+        rows = (
+            session.query(TeacherRecordModel)
+            .order_by(
+                TeacherRecordModel.sort_order.asc(),
+                TeacherRecordModel.name.asc(),
+                TeacherRecordModel.id.asc(),
+            )
+            .all()
+        )
+        meta_row = session.query(TeacherMetaState).filter_by(id=DEFAULT_META_ID).first()
         return normalize_teacher_store(
             TeacherStore(
-                items=raw_data.get("items", []),
-                meta=raw_data.get("meta", {}),
+                items=[_admin_record_from_model(row) for row in rows],
+                meta=_meta_from_model(meta_row),
             )
         )
-    except Exception as exc:
-        raise TeacherCacheError(f"Teachers data failed validation: {exc}") from exc
+    except (SQLAlchemyError, ValueError, TypeError) as exc:
+        raise TeacherCacheError(f"Teachers database failed validation: {exc}") from exc
+    finally:
+        if owns_session:
+            session.close()
 
 
-def write_teacher_store(data: TeacherStore, path: Path = TEACHERS_DATA_PATH) -> None:
+def write_teacher_store(data: TeacherStore, db: Session | None = None) -> None:
+    owns_session = db is None
+    session = db or SessionLocal()
     store = normalize_teacher_store(data)
-    payload = {
-        "_comment": TEACHERS_DATA_COMMENT,
-        "meta": _model_dump(store.meta),
-        "items": [_model_dump(item) for item in store.items],
-    }
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = path.with_name(f"{path.name}.tmp")
-    temp_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    try:
+        existing_rows = {
+            row.id: row
+            for row in session.query(TeacherRecordModel).all()
+        }
+        next_ids = [record.id for record in store.items]
+
+        if next_ids:
+            (
+                session.query(TeacherRecordModel)
+                .filter(~TeacherRecordModel.id.in_(next_ids))
+                .delete(synchronize_session=False)
+            )
+        else:
+            session.query(TeacherRecordModel).delete(synchronize_session=False)
+
+        for record in store.items:
+            row = existing_rows.get(record.id)
+            if row is None:
+                row = TeacherRecordModel(id=record.id)
+                session.add(row)
+            _populate_teacher_row(row, record)
+
+        meta_row = session.query(TeacherMetaState).filter_by(id=DEFAULT_META_ID).first()
+        if meta_row is None:
+            meta_row = TeacherMetaState(id=DEFAULT_META_ID)
+            session.add(meta_row)
+        _populate_meta_row(meta_row, store.meta)
+
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        raise TeacherCacheError(f"Teachers database write failed: {exc}") from exc
+    finally:
+        if owns_session:
+            session.close()
+
+
+def load_teachers_data(db: Session | None = None) -> PublicTeacherListResponse:
+    return public_response_from_store(load_teacher_store(db))
+
+
+def _admin_record_from_model(row: TeacherRecordModel) -> TeacherAdminRecord:
+    published = TeacherItem(
+        id=row.id,
+        name=row.name or "",
+        title=row.title or "",
+        affiliation=row.affiliation or "",
+        research_areas=_json_load(row.research_areas, []),
+        summary=row.summary or "",
+        bio=row.bio or "",
+        email=row.email or "",
+        avatar_url=row.avatar_url or "",
+        homepage_urls=_json_load(row.homepage_urls, []),
+        source_url=row.source_url or "",
+        source_status=row.source_status or "published",
+        last_synced_at=row.last_synced_at or "",
+        sync_note=row.sync_note or "",
+        profile_sections=_json_load(row.profile_sections, []),
     )
-    temp_path.replace(path)
+    source_config = TeacherSourceConfig(
+        standard_homepage_url=row.standard_homepage_url or "",
+        external_links=_json_load(row.external_links, []),
+    )
+    return TeacherAdminRecord(
+        id=row.id,
+        enabled=bool(row.enabled),
+        sort_order=row.sort_order or 0,
+        published=published,
+        source_config=source_config,
+        field_sources=_json_load(row.field_sources, {}),
+        draft=TeacherDraft(**_json_load(row.draft, {})),
+        updated_at=row.updated_at or "",
+    )
 
 
-def load_teachers_data(path: Path = TEACHERS_DATA_PATH) -> PublicTeacherListResponse:
-    return public_response_from_store(load_teacher_store(path))
+def _meta_from_model(row: TeacherMetaState | None) -> TeacherMeta:
+    if row is None:
+        return TeacherMeta()
+
+    return TeacherMeta(
+        last_synced_at=row.last_synced_at or "",
+        source_status=row.source_status or "published",
+        source_url=row.source_url or "",
+        sync_note=row.sync_note or "",
+    )
+
+
+def _populate_teacher_row(row: TeacherRecordModel, record: TeacherAdminRecord) -> None:
+    published = record.published
+    row.id = record.id
+    row.enabled = record.enabled
+    row.sort_order = record.sort_order
+    row.name = published.name
+    row.title = published.title
+    row.affiliation = published.affiliation
+    row.research_areas = _json_dump(published.research_areas)
+    row.summary = published.summary
+    row.bio = published.bio
+    row.email = published.email
+    row.avatar_url = published.avatar_url
+    row.homepage_urls = _json_dump(published.homepage_urls)
+    row.source_url = published.source_url
+    row.source_status = published.source_status
+    row.last_synced_at = published.last_synced_at
+    row.sync_note = published.sync_note
+    row.profile_sections = _json_dump(published.profile_sections)
+    row.standard_homepage_url = record.source_config.standard_homepage_url
+    row.external_links = _json_dump(record.source_config.external_links)
+    row.field_sources = _json_dump(record.field_sources)
+    row.draft = _json_dump(record.draft)
+    row.updated_at = record.updated_at
+
+
+def _populate_meta_row(row: TeacherMetaState, meta: TeacherMeta) -> None:
+    row.id = DEFAULT_META_ID
+    row.last_synced_at = meta.last_synced_at
+    row.source_status = meta.source_status
+    row.source_url = meta.source_url
+    row.sync_note = meta.sync_note
+
+
+def _json_load(raw_value: str | None, fallback: Any) -> Any:
+    if raw_value in (None, ""):
+        return fallback
+
+    try:
+        return json.loads(raw_value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("teacher database contains invalid serialized JSON") from exc
+
+
+def _json_dump(value: Any) -> str:
+    return json.dumps(_json_ready(value), ensure_ascii=False, separators=(",", ":"))
+
+
+def _json_ready(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return _model_dump(value)
+
+    if isinstance(value, list):
+        return [_json_ready(item) for item in value]
+
+    if isinstance(value, dict):
+        return {key: _json_ready(item) for key, item in value.items()}
+
+    return value
 
 
 def public_response_from_store(store: TeacherStore) -> PublicTeacherListResponse:
@@ -244,70 +382,8 @@ def normalize_admin_record(record: TeacherAdminRecord, fallback_order: int = 0) 
     return normalized
 
 
-def _is_legacy_payload(raw_data: dict[str, Any]) -> bool:
-    items = raw_data.get("items", [])
-    if not items:
-        return False
-
-    first_item = items[0]
-    return isinstance(first_item, dict) and "published" not in first_item
-
-
-def _migrate_legacy_payload(raw_data: dict[str, Any]) -> TeacherStore:
-    legacy_items = raw_data.get("items", [])
-    legacy_meta = TeacherMeta(**raw_data.get("meta", {}))
-    meta = TeacherMeta(
-        last_synced_at=legacy_meta.last_synced_at,
-        source_status="published",
-        source_url="",
-        sync_note="教师资料已迁移为后台维护数据；公开页读取已发布资料。",
-    )
-    records = []
-
-    for index, raw_item in enumerate(legacy_items):
-        item = TeacherItem(**raw_item)
-        item.source_status = "published"
-        item.sync_note = "历史资料已作为已发布内容迁移。"
-        source_config = TeacherSourceConfig(
-            standard_homepage_url=_standard_homepage_url_from_item(item),
-            external_links=item.homepage_urls,
-        )
-        records.append(
-            TeacherAdminRecord(
-                id=item.id,
-                enabled=True,
-                sort_order=index + 1,
-                published=item,
-                source_config=source_config,
-                field_sources=_manual_field_sources(),
-                draft=TeacherDraft(),
-                updated_at=item.last_synced_at,
-            )
-        )
-
-    return TeacherStore(items=records, meta=meta)
-
-
-def _standard_homepage_url_from_item(item: TeacherItem) -> str:
-    urls = [item.source_url, *[link.url for link in item.homepage_urls]]
-    return next((url for url in urls if is_standard_homepage_url(url)), "")
-
-
 def is_standard_homepage_url(url: str) -> bool:
     return bool(re.match(r"^https?://person\.zju\.edu\.cn/[^/?#]+/?$", url.strip()))
-
-
-def _manual_field_sources() -> dict[str, str]:
-    return {
-        "name": "manual",
-        "title": "manual",
-        "affiliation": "manual",
-        "research_areas": "manual",
-        "summary": "manual",
-        "bio": "manual",
-        "email": "manual",
-        "avatar_url": "manual",
-    }
 
 
 def _public_source_url(record: TeacherAdminRecord) -> str:

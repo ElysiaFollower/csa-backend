@@ -1,12 +1,14 @@
 """
-职责范围：验证教师 JSON 缓存能被后端教师 API 读取，并满足公开投影和后台维护数据的基础契约。
-功能边界：本脚本只做本地缓存的可重复校验，不启动服务、不请求远程源站、不验证管理员登录流程。
+职责范围：验证教师数据库记录能被后端教师 API 读取，并满足公开投影和后台维护数据的基础契约。
+功能边界：本脚本只做本地数据库的可重复校验，不启动服务、不请求远程源站、不验证管理员登录流程。
 """
 
 import sys
 from pathlib import Path
 
 from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -20,16 +22,31 @@ from routes.teachers import (
     _validate_admin_save,
     get_teacher_detail,
 )
-from services.teachers_cache import TeacherSourceConfig, load_teacher_store, load_teachers_data
+from models import Base, SessionLocal
+from models.teachers import TeacherMetaState, TeacherRecord
+from services.teachers_cache import (
+    TeacherSourceConfig,
+    load_teacher_store,
+    load_teachers_data,
+    write_teacher_store,
+)
 
 
 EXPECTED_IDS = ["li-song", "du-wenliang", "lin-feng", "shen-dakun"]
 
 
 def main():
+    db = SessionLocal()
+    try:
+        assert db.query(TeacherRecord).count() == len(EXPECTED_IDS)
+        assert db.query(TeacherMetaState).filter_by(id="default").first() is not None
+    finally:
+        db.close()
+
     store = load_teacher_store()
     assert all(record.published.id == record.id for record in store.items)
     assert all(record.source_config.external_links == record.published.homepage_urls for record in store.items)
+    verify_database_round_trip(store)
 
     data = load_teachers_data()
     ids = [item.id for item in data.items]
@@ -129,7 +146,22 @@ def main():
     else:
         raise AssertionError("missing teacher detail should return 404")
 
-    print("teachers json verification passed")
+    print("teachers database verification passed")
+
+
+def verify_database_round_trip(store):
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine, tables=[TeacherMetaState.__table__, TeacherRecord.__table__])
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestingSession()
+    try:
+        write_teacher_store(store, db)
+        loaded = load_teacher_store(db)
+        assert [record.id for record in loaded.items] == EXPECTED_IDS
+        assert loaded.meta.last_synced_at == store.meta.last_synced_at
+        assert loaded.items[1].draft.status == store.items[1].draft.status
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

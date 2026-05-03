@@ -77,6 +77,16 @@ def load_store_or_503() -> TeacherStore:
         ) from exc
 
 
+def write_store_or_503(store: TeacherStore) -> None:
+    try:
+        write_teacher_store(store)
+    except TeacherCacheError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
 @router.get("/list", response_model=PublicTeacherListResponse)
 def get_teacher_list():
     return public_response_from_store(load_store_or_503())
@@ -135,7 +145,7 @@ def save_teacher_admin_record(data: TeacherAdminSaveRequest):
     next_items = [item for item in store.items if item.id != teacher_id]
     next_items.append(record)
     next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "教师资料已保存。"))
-    write_teacher_store(next_store)
+    write_store_or_503(next_store)
     return load_store_or_503()
 
 
@@ -155,7 +165,7 @@ def delete_teacher_admin_record(teacher_id: str):
         )
 
     next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "教师资料已删除。"))
-    write_teacher_store(next_store)
+    write_store_or_503(next_store)
     return TeacherAdminDeleteResponse(ok=True, meta=next_store.meta)
 
 
@@ -175,7 +185,7 @@ def sync_teacher_admin_records(data: TeacherAdminSyncRequest):
         )
 
     sync_result = sync_teacher_store(store, target_ids=target_ids)
-    write_teacher_store(sync_result.data)
+    write_store_or_503(sync_result.data)
     return load_store_or_503()
 
 
@@ -199,7 +209,7 @@ def publish_teacher_sync_draft(data: TeacherAdminPublishRequest):
         for item in store.items
     ]
     next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "同步建议已发布。"))
-    write_teacher_store(next_store)
+    write_store_or_503(next_store)
     return load_store_or_503()
 
 
@@ -223,7 +233,7 @@ def discard_teacher_sync_draft(data: TeacherAdminPublishRequest):
         for item in store.items
     ]
     next_store = TeacherStore(items=next_items, meta=_touch_meta(store.meta, "同步建议已忽略。"))
-    write_teacher_store(next_store)
+    write_store_or_503(next_store)
     return load_store_or_503()
 
 
@@ -232,7 +242,7 @@ def discard_teacher_sync_draft(data: TeacherAdminPublishRequest):
     response_model=TeacherAdminResponse,
     dependencies=[Depends(login_required_publisher)],
 )
-def sync_teachers_json():
+def sync_teachers():
     return sync_teacher_admin_records(TeacherAdminSyncRequest())
 
 
