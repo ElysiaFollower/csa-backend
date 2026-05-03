@@ -15,7 +15,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from routes.teachers import (
     TeacherAdminSaveRequest,
     _draft_after_manual_save,
+    _normalize_source_config,
     _resolve_teacher_id,
+    _validate_admin_save,
     get_teacher_detail,
 )
 from services.teachers_cache import TeacherSourceConfig, load_teacher_store, load_teachers_data
@@ -33,7 +35,9 @@ def main():
     ids = [item.id for item in data.items]
 
     assert ids == EXPECTED_IDS, f"unexpected teacher ids: {ids}"
-    assert data.meta.source_status
+    assert data.meta.last_synced_at
+    assert all(not hasattr(item, "source_status") for item in data.items)
+    assert all(not hasattr(item, "sync_note") for item in data.items)
 
     for teacher_id in EXPECTED_IDS:
         detail = get_teacher_detail(teacher_id)
@@ -57,6 +61,66 @@ def main():
         TeacherSourceConfig(standard_homepage_url="https://person.zju.edu.cn/changed"),
     )
     assert changed_source_draft.status == "idle"
+
+    invalid_requests = [
+        TeacherAdminSaveRequest(
+            id="bad-email",
+            sort_order=10,
+            published={"id": "bad-email", "name": "邮箱错误", "email": "bad-email"},
+        ),
+        TeacherAdminSaveRequest(
+            id="bad-source",
+            sort_order=11,
+            published={"id": "bad-source", "name": "主页错误"},
+            source_config=TeacherSourceConfig(
+                standard_homepage_url="https://example.com/not-zju"
+            ),
+        ),
+        TeacherAdminSaveRequest(
+            id="bad-link",
+            sort_order=12,
+            published={"id": "bad-link", "name": "链接错误"},
+            source_config=TeacherSourceConfig(
+                external_links=[{"label": "主页", "url": "not-a-url"}]
+            ),
+        ),
+        TeacherAdminSaveRequest(
+            id="dup-link",
+            sort_order=13,
+            published={"id": "dup-link", "name": "链接重复"},
+            source_config=TeacherSourceConfig(
+                external_links=[
+                    {"label": "主页", "url": "https://example.com/profile"},
+                    {"label": "重复主页", "url": "https://example.com/profile/"},
+                ]
+            ),
+        ),
+        TeacherAdminSaveRequest(
+            id="sort-conflict",
+            sort_order=store.items[0].sort_order,
+            published={"id": "sort-conflict", "name": "排序冲突"},
+        ),
+        TeacherAdminSaveRequest(
+            id="bad-sort",
+            sort_order=0,
+            published={"id": "bad-sort", "name": "排序错误"},
+        ),
+    ]
+
+    for invalid_request in invalid_requests:
+        source_config = _normalize_source_config(invalid_request.source_config)
+        try:
+            _validate_admin_save(
+                invalid_request,
+                store,
+                None,
+                invalid_request.id,
+                source_config,
+            )
+        except HTTPException as exc:
+            assert exc.status_code == 422
+        else:
+            raise AssertionError("invalid admin save request should return 422")
 
     try:
         get_teacher_detail("not-found")

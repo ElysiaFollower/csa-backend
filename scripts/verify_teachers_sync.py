@@ -15,6 +15,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from services.teachers_cache import load_teacher_store
 from services.teachers_sync import (
     apply_draft_changes,
+    build_objective_text,
     parse_standard_zju_profile,
     refresh_draft_against_published,
     sync_teacher_store,
@@ -72,6 +73,9 @@ def main():
     extracted = parse_standard_zju_profile(DU_WENLIANG_FIXTURE, expected_name="杜文亮")
     assert extracted["email"] == "wenliangdu-new@zju.edu.cn"
     assert extracted["research_areas"] == ["网络空间安全", "系统安全", "网络仿真"]
+    summary, bio = build_objective_text("杜文亮", "求是讲席教授 | 博士生导师", extracted["research_areas"])
+    assert "公开资料显示" not in summary
+    assert "公开资料显示" not in bio
 
     fixture_session = FixtureSession(
         {

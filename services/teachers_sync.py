@@ -322,8 +322,11 @@ def split_research_areas(value: str) -> list[str]:
 def build_objective_text(name: str, title: str, research_areas: list[str]) -> tuple[str, str]:
     areas = "、".join(research_areas)
     identity = f"{name}，{title}" if title else name
-    summary = f"{identity}，研究方向包括{areas}。"
-    bio = f"{name}公开资料显示，其研究方向包括{areas}。"
+    if not areas:
+        return f"{identity}。", f"{name}的公开资料暂未列出明确研究方向。"
+
+    summary = f"{identity}，主要研究方向包括{areas}。"
+    bio = f"{name}的个人主页列出的研究方向为{areas}。"
     return summary, bio
 
 

@@ -70,14 +70,34 @@ class TeacherMeta(BaseModel):
     sync_note: str = ""
 
 
-class TeacherListResponse(BaseModel):
-    items: list[TeacherItem]
-    meta: TeacherMeta
+class PublicTeacherItem(BaseModel):
+    id: str
+    name: str
+    title: str = ""
+    affiliation: str = ""
+    research_areas: list[str] = Field(default_factory=list)
+    summary: str = ""
+    bio: str = ""
+    email: str = ""
+    avatar_url: str = ""
+    homepage_urls: list[HomepageUrl] = Field(default_factory=list)
+    source_url: str = ""
+    last_synced_at: str = ""
+    profile_sections: list[ProfileSection] = Field(default_factory=list)
 
 
-class TeacherDetailResponse(BaseModel):
-    item: TeacherItem
-    meta: TeacherMeta
+class PublicTeacherMeta(BaseModel):
+    last_synced_at: str = ""
+
+
+class PublicTeacherListResponse(BaseModel):
+    items: list[PublicTeacherItem]
+    meta: PublicTeacherMeta
+
+
+class PublicTeacherDetailResponse(BaseModel):
+    item: PublicTeacherItem
+    meta: PublicTeacherMeta
 
 
 class TeacherSourceConfig(BaseModel):
@@ -172,11 +192,11 @@ def write_teacher_store(data: TeacherStore, path: Path = TEACHERS_DATA_PATH) -> 
     temp_path.replace(path)
 
 
-def load_teachers_data(path: Path = TEACHERS_DATA_PATH) -> TeacherListResponse:
+def load_teachers_data(path: Path = TEACHERS_DATA_PATH) -> PublicTeacherListResponse:
     return public_response_from_store(load_teacher_store(path))
 
 
-def public_response_from_store(store: TeacherStore) -> TeacherListResponse:
+def public_response_from_store(store: TeacherStore) -> PublicTeacherListResponse:
     public_items = []
     for record in normalize_teacher_store(store).items:
         if not record.enabled:
@@ -186,9 +206,15 @@ def public_response_from_store(store: TeacherStore) -> TeacherListResponse:
         item.id = record.id
         item.homepage_urls = record.source_config.external_links
         item.source_url = _public_source_url(record)
-        public_items.append(item)
+        public_item_data = _model_dump(item)
+        public_item_data.pop("source_status", None)
+        public_item_data.pop("sync_note", None)
+        public_items.append(PublicTeacherItem(**public_item_data))
 
-    return TeacherListResponse(items=public_items, meta=store.meta)
+    return PublicTeacherListResponse(
+        items=public_items,
+        meta=PublicTeacherMeta(last_synced_at=store.meta.last_synced_at),
+    )
 
 
 def normalize_teacher_store(data: TeacherStore) -> TeacherStore:

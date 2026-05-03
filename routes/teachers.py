@@ -4,6 +4,7 @@
 """
 
 import re
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,16 +13,17 @@ from pydantic import BaseModel, Field
 from misc.auth import login_required_publisher
 from services.teachers_cache import (
     HomepageUrl,
+    PublicTeacherDetailResponse,
+    PublicTeacherListResponse,
     TeacherAdminRecord,
     TeacherAdminResponse,
     TeacherCacheError,
-    TeacherDetailResponse,
     TeacherDraft,
     TeacherItem,
-    TeacherListResponse,
     TeacherMeta,
     TeacherSourceConfig,
     TeacherStore,
+    is_standard_homepage_url,
     load_teacher_store,
     public_response_from_store,
     write_teacher_store,
@@ -41,7 +43,7 @@ router = APIRouter()
 class TeacherAdminSaveRequest(BaseModel):
     id: str = ""
     enabled: bool = True
-    sort_order: int = 0
+    sort_order: int | None = None
     published: dict = Field(default_factory=dict)
     source_config: TeacherSourceConfig = Field(default_factory=TeacherSourceConfig)
     field_sources: dict[str, str] = Field(default_factory=dict)
@@ -62,6 +64,7 @@ class TeacherAdminDeleteResponse(BaseModel):
 
 
 AUTO_ID_PLACEHOLDERS = {"", "teacher-temp"}
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def load_store_or_503() -> TeacherStore:
@@ -74,12 +77,12 @@ def load_store_or_503() -> TeacherStore:
         ) from exc
 
 
-@router.get("/list", response_model=TeacherListResponse)
+@router.get("/list", response_model=PublicTeacherListResponse)
 def get_teacher_list():
     return public_response_from_store(load_store_or_503())
 
 
-@router.get("/detail", response_model=TeacherDetailResponse)
+@router.get("/detail", response_model=PublicTeacherDetailResponse)
 def get_teacher_detail(id: str):
     data = public_response_from_store(load_store_or_503())
     teacher = next((item for item in data.items if item.id == id), None)
@@ -90,7 +93,7 @@ def get_teacher_detail(id: str):
             detail="Teacher not found",
         )
 
-    return TeacherDetailResponse(item=teacher, meta=data.meta)
+    return PublicTeacherDetailResponse(item=teacher, meta=data.meta)
 
 
 @router.get(
@@ -112,14 +115,16 @@ def save_teacher_admin_record(data: TeacherAdminSaveRequest):
     existing = _find_record(store, data.id) if data.id else None
     teacher_id = _resolve_teacher_id(data, existing, store)
     source_config = _normalize_source_config(data.source_config)
+    _validate_admin_save(data, store, existing, teacher_id, source_config)
     published = _build_published_item(teacher_id, data.published, source_config)
     field_sources = data.field_sources or (existing.field_sources if existing else {})
     draft = _draft_after_manual_save(existing, source_config)
+    sort_order = _resolve_sort_order(data, existing, store)
     record = refresh_draft_against_published(
         TeacherAdminRecord(
             id=teacher_id,
             enabled=data.enabled,
-            sort_order=data.sort_order or (existing.sort_order if existing else len(store.items) + 1),
+            sort_order=sort_order,
             published=published,
             source_config=source_config,
             field_sources=field_sources,
@@ -324,6 +329,99 @@ def _normalize_source_config(config: TeacherSourceConfig) -> TeacherSourceConfig
     return TeacherSourceConfig(
         standard_homepage_url=standard_homepage_url,
         external_links=external_links,
+    )
+
+
+def _validate_admin_save(
+    data: TeacherAdminSaveRequest,
+    store: TeacherStore,
+    existing: TeacherAdminRecord | None,
+    teacher_id: str,
+    source_config: TeacherSourceConfig,
+) -> None:
+    published = data.published or {}
+    email = str(published.get("email") or "").strip()
+    avatar_url = str(published.get("avatar_url") or "").strip()
+    sort_order = _resolve_sort_order(data, existing, store)
+
+    if sort_order < 1:
+        _raise_validation_error("排序值必须是大于 0 的整数。")
+
+    if email and not EMAIL_PATTERN.fullmatch(email):
+        _raise_validation_error("邮箱格式不正确，请填写形如 name@example.com 的公开邮箱。")
+
+    if avatar_url and not _is_public_asset_url(avatar_url):
+        _raise_validation_error("头像 URL 必须是 http(s) 地址，或以 / 开头的站内资源路径。")
+
+    if source_config.standard_homepage_url and not is_standard_homepage_url(source_config.standard_homepage_url):
+        _raise_validation_error("标准浙大个人主页 URL 必须形如 https://person.zju.edu.cn/<slug>。")
+
+    for link in source_config.external_links:
+        if not _is_http_url(link.url):
+            _raise_validation_error(f"外部链接 URL 格式不正确：{link.url}")
+
+    duplicate_url = _first_duplicate_url(link.url for link in source_config.external_links)
+    if duplicate_url:
+        _raise_validation_error(f"外部链接重复：{duplicate_url}")
+
+    sort_conflict = next(
+        (
+            item
+            for item in store.items
+            if item.id != teacher_id and item.sort_order == sort_order
+        ),
+        None,
+    )
+    if sort_conflict:
+        _raise_validation_error(
+            f"排序值 {sort_order} 已被「{sort_conflict.published.name}」使用，请调整排序。"
+        )
+
+
+def _resolve_sort_order(
+    data: TeacherAdminSaveRequest,
+    existing: TeacherAdminRecord | None,
+    store: TeacherStore,
+) -> int:
+    if data.sort_order is not None:
+        return data.sort_order
+
+    if existing:
+        return existing.sort_order
+
+    return len(store.items) + 1
+
+
+def _is_http_url(value: str) -> bool:
+    parsed = urlparse(value.strip())
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
+def _is_public_asset_url(value: str) -> bool:
+    cleaned = value.strip()
+    if cleaned.startswith("/"):
+        return not any(char.isspace() for char in cleaned)
+
+    return _is_http_url(cleaned)
+
+
+def _first_duplicate_url(urls) -> str:
+    seen: set[str] = set()
+
+    for url in urls:
+        canonical = url.strip().rstrip("/")
+        if canonical in seen:
+            return url
+
+        seen.add(canonical)
+
+    return ""
+
+
+def _raise_validation_error(message: str) -> None:
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=message,
     )
 
 
