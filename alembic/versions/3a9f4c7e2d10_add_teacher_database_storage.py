@@ -41,7 +41,7 @@ SEED_ITEMS = [
             "summary": "浙江大学百人计划研究员、博士生导师，主要研究程序分析、漏洞挖掘与应用安全，学院教师队伍页同时列出网络安全、系统安全方向。",
             "bio": "李松现任浙江大学百人计划研究员、博士生导师，所属计算机科学与技术学院和网络空间安全学院。其公开主页以程序分析、漏洞挖掘、应用安全为主要研究方向；学院教师队伍页补充列出网络安全、系统安全。",
             "email": "songli@zju.edu.cn",
-            "avatar_url": "/mentors/li-song/avatar.png",
+            "avatar_url": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/li-song-avatar.png",
             "homepage_urls": [
                 {"label": "个人主页", "url": "https://songli.io/", "type": "profile"},
                 {
@@ -102,7 +102,7 @@ SEED_ITEMS = [
             "summary": "浙江大学求是讲席教授、博士生导师，研究方向包括网络空间安全、系统安全和网络仿真。",
             "bio": "杜文亮现任浙江大学求是讲席教授、博士生导师，个人主页列出的研究方向为网络空间安全、系统安全、网络仿真；学院教师队伍页补充其网络系统仿真、互联网、无线移动网、车联网和工控网等方向。",
             "email": "wenliangdu@zju.edu.cn",
-            "avatar_url": "/mentors/du-wenliang/avatar.jpg",
+            "avatar_url": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/du-wenliang-avatar.jpg",
             "homepage_urls": [
                 {"label": "浙大个人主页", "url": "https://person.zju.edu.cn/wenliangdu", "type": "profile"},
                 {"label": "SEED Labs 主页", "url": "https://seedsecuritylabs.org/wenliangdu/", "type": "profile"},
@@ -155,7 +155,7 @@ SEED_ITEMS = [
             "summary": "浙江大学百人计划研究员、博士生导师，研究方向包括智能网联车安全、物联网安全、人工智能安全、无线感知攻防和生物识别身份认证。",
             "bio": "林峰现任浙江大学百人计划研究员、博士生导师，个人主页列出的研究方向为智能网联车安全、物联网安全、人工智能安全、无线感知攻防和生物识别身份认证。",
             "email": "flin@zju.edu.cn",
-            "avatar_url": "/mentors/lin-feng/avatar.jpg",
+            "avatar_url": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/lin-feng-avatar.jpg",
             "homepage_urls": [
                 {"label": "浙大个人主页", "url": "https://person.zju.edu.cn/flin", "type": "profile"},
                 {"label": "个人主页", "url": "https://flin.group/", "type": "profile"},
@@ -216,7 +216,7 @@ SEED_ITEMS = [
             "summary": "浙江大学网络空间安全学院研究员，研究方向包括系统安全、IoT 安全和软件供应链。",
             "bio": "申大坤现任浙江大学网络空间安全学院研究员，学院教师队伍页列出的研究方向为系统安全、IoT 安全和软件供应链。当前公开邮箱和个人主页入口待进一步补充。",
             "email": "",
-            "avatar_url": "/mentors/shen-dakun/avatar.png",
+            "avatar_url": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/shen-dakun-avatar.png",
             "homepage_urls": [
                 {"label": "学院教师队伍页", "url": "https://icsr.zju.edu.cn/jsdw/list.htm", "type": "source"},
             ],

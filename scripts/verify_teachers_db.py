@@ -33,6 +33,12 @@ from services.teachers_cache import (
 
 
 EXPECTED_IDS = ["li-song", "du-wenliang", "lin-feng", "shen-dakun"]
+EXPECTED_AVATAR_URLS = {
+    "li-song": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/li-song-avatar.png",
+    "du-wenliang": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/du-wenliang-avatar.jpg",
+    "lin-feng": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/lin-feng-avatar.jpg",
+    "shen-dakun": "https://pub-aec7330d95c0405db0a31a5d67a35ae6.r2.dev/shen-dakun-avatar.png",
+}
 
 
 def main():
@@ -46,6 +52,10 @@ def main():
     store = load_teacher_store()
     assert all(record.published.id == record.id for record in store.items)
     assert all(record.source_config.external_links == record.published.homepage_urls for record in store.items)
+    assert {
+        record.id: record.published.avatar_url
+        for record in store.items
+    } == EXPECTED_AVATAR_URLS
     verify_database_round_trip(store)
 
     data = load_teachers_data()
